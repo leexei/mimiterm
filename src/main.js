@@ -1030,7 +1030,8 @@ const { ATTENTION_ICON, unsentInputText, dialogVisible } = require('./attention'
 const ATTENTION_TEXT = {
   permission: '許可ダイアログで待ってるよ',
   question: '質問の答えを待ってるよ',
-  limit: '上限/エラーで止まってるよ',
+  limit: '使用上限で止まってるよ',
+  error: '接続断/サーバーエラーで止まってるよ',
   unsent: '入力欄に未送信の文字が残ってるよ',
 };
 const lastAttentionNotifyAt = new Map(); // `${tabId}:${kind}` -> 時刻（通知連打防止）
@@ -1072,7 +1073,7 @@ function clearAttentionOnKey(tabId, data) {
   if (!answered) return;
   const tab = loadState().tabs.find((t) => t.id === tabId);
   const kind = tab?.attention?.kind;
-  if (kind === 'permission' || kind === 'question' || kind === 'limit' || kind === 'unsent') {
+  if (kind === 'permission' || kind === 'question' || kind === 'limit' || kind === 'error' || kind === 'unsent') {
     setAttention(tabId, null);
   }
 }
@@ -1082,6 +1083,7 @@ const { planRelay, targetReady } = require('./attention-relay');
 const ATTENTION_DIR = path.join(STATE_DIR, 'attention');
 const RELAY_LOG = path.join(ATTENTION_DIR, 'relay.jsonl');
 const relayTracked = new Map();
+const relayCtx = { held: false };
 let relayQueue = [];
 let relayBusy = false;
 
@@ -1098,12 +1100,13 @@ async function relayAttention() {
   if (relayBusy) return;
   relayBusy = true;
   try {
-    const { target, lines, events } = planRelay(loadState(), relayTracked, Date.now());
+    const { target, lines, events } = planRelay(loadState(), relayTracked, Date.now(), relayCtx);
     logRelay(events);
     if (!target) {
       relayQueue = [];
       return;
     }
+    if (events.some((e) => e.event === 'digest')) relayQueue = []; // 保留前に溜まっていた古い行はまとめに置き換える
     relayQueue.push(...lines);
     if (!relayQueue.length || target.remote) return;
     const pane = await tmuxExecP(['capture-pane', '-e', '-p', '-t', target.tmuxSession]);
@@ -1133,7 +1136,7 @@ async function scanUnsentInput(state, idleClaudeSessions) {
     const tab = state.tabs.find((t) => !t.remote && t.tmuxSession === sess); // リモートタブは対象外
     if (!tab) continue;
     const kind = tab.attention?.kind;
-    if (kind === 'limit') continue;
+    if (kind === 'limit' || kind === 'error') continue;
     const text = await tmuxExecP(['capture-pane', '-e', '-p', '-t', sess]); // -e: 薄い文字（入力候補）を見分けるため。-u（UTF-8）は tmuxExecP が付ける
     // フックが来ない待ち（導入前から開いていたダイアログ・フック非対応のダイアログ）の保険:
     // 画面にダイアログが2回続けて（30秒以上）出ていたら印を付ける

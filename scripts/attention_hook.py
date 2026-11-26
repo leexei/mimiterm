@@ -7,7 +7,7 @@ attention-hook.sh から呼ばれる（引数: tmuxセッション名, mcp.json�
   Notification permission_prompt     → permission（PermissionRequest の取りこぼし保険）
   Notification elicitation_* / agent_needs_input → question
   Notification quota_auto_resume_stale           → limit
-  StopFailure                        → limit
+  StopFailure                        → limit（rate_limit / billing_error）・error（それ以外: server_error 等）
   UserPromptSubmit / PostToolUse / PostToolUseFailure / PermissionDenied / Stop / SessionEnd
   / Notification quota_auto_resume_fired         → 解除
 MCP 呼び出しは状態が変わる時だけ（マーカーファイルで判定）。PostToolUse のたびに叩かない。
@@ -130,7 +130,9 @@ try:
     elif name == 'StopFailure':
         err = ev.get('error', 'unknown')
         detail = ev.get('last_assistant_message') or ev.get('error_details') or ''
-        set_wait('limit', f"{err}: {str(detail)[:150]}", 0)
+        # 使用上限・課金の停止は limit（⛔）。サーバーエラー・接続断などそれ以外は error（🔌）で分けて出す
+        kind = 'limit' if err in ('rate_limit', 'billing_error') else 'error'
+        set_wait(kind, f"{err}: {str(detail)[:150]}", 0)
     elif name == 'UserPromptSubmit':
         # 送信＝人が戻ってきた。MimiTerm 側が付けた ✍️（未送信）もここで外す
         clear(force=True)

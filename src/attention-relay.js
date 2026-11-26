@@ -27,16 +27,46 @@ function formatLine(tab, attention, sinceMs, type, now) {
   return `[待ち${icon} ${attention.kind}] ${tab.name} since ${hhmm(sinceMs)}${elapsed}${msg ? `「${msg}」` : ''} mimiterm://tab/${tab.id}`;
 }
 
+// 送り先自身が上限・接続断で止まっている間は送っても読まれない（回線断なら溜まって後から一斉に届く）。
+// その間は個別の行を作らずに保留し、送り先の印が消えた時点で「今止まっているタブ一覧」を1通だけ作る。
+// 保留中に解消した待ちは一覧に載らない（＝捨てる）。
+const TARGET_DOWN_KINDS = ['limit', 'error'];
+
+function digestLine(state, target, now) {
+  const items = (state.tabs || [])
+    .filter((t) => t.attention && t.id !== target.id)
+    .map((t) => {
+      const parsed = Date.parse(t.attention.since || '');
+      const since = Number.isNaN(parsed) ? '' : ` since ${hhmm(parsed)}`;
+      return `${ATTENTION_ICON[t.attention.kind] || '🙋'}${t.attention.kind} ${t.name}${since} mimiterm://tab/${t.id}`;
+    });
+  return items.length
+    ? `[復帰まとめ ${hhmm(now)}] 止まっているタブ ${items.length}件: ${items.join(' ／ ')}`
+    : `[復帰まとめ ${hhmm(now)}] 止まっているタブはありません`;
+}
+
 // tracked: Map tabId -> { key, firstSeen, sinceMs, notified, reminded }（呼び出し側が持ち回す）
+// ctx: { held }（呼び出し側が持ち回す。送り先が止まっている間 true）
 // 戻り値: 送る行の配列と、ログ用のイベント配列
-function planRelay(state, tracked, now) {
+function planRelay(state, tracked, now, ctx = { held: false }) {
   const target = resolveRelayTarget(state);
   const lines = [];
   const events = [];
   if (!target) {
     tracked.clear();
+    ctx.held = false;
     return { target: null, lines, events };
   }
+  const targetDown = TARGET_DOWN_KINDS.includes(target.attention?.kind);
+  if (targetDown && !ctx.held) {
+    ctx.held = true;
+    events.push({ event: 'hold', kind: target.attention.kind });
+  } else if (!targetDown && ctx.held) {
+    ctx.held = false;
+    lines.push(digestLine(state, target, now));
+    events.push({ event: 'digest' });
+  }
+  const suppress = ctx.held || events.some((e) => e.event === 'digest'); // 保留中と、まとめを出した回は個別の行を作らない
   const seen = new Set();
   for (const tab of state.tabs || []) {
     const a = tab.attention;
@@ -48,6 +78,12 @@ function planRelay(state, tracked, now) {
       const parsed = Date.parse(a.since || '');
       t = { key, firstSeen: now, sinceMs: Number.isNaN(parsed) ? now : parsed, notified: false, reminded: false };
       tracked.set(tab.id, t);
+    }
+    if (suppress) {
+      // 一覧に任せたので、この待ちは通知済み扱い。まとめに載せた待ちは10分の再送もしない
+      if (!t.notified) t.notified = true;
+      if (!ctx.held) t.reminded = true;
+      continue;
     }
     if (!t.notified && now - t.firstSeen >= RELAY_GRACE_MS) {
       t.notified = true;
@@ -74,4 +110,4 @@ function targetReady(paneText) {
   return !dialogVisible(paneText) && !unsentInputText(paneText);
 }
 
-module.exports = { resolveRelayTarget, formatLine, planRelay, targetReady, RELAY_GRACE_MS, RELAY_REMIND_MS };
+module.exports = { resolveRelayTarget, formatLine, digestLine, planRelay, targetReady, RELAY_GRACE_MS, RELAY_REMIND_MS };

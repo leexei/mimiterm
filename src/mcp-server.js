@@ -91,7 +91,7 @@ function tabSummary(state, tab, claudeSessions) {
 // ---------- schedule_tab のカレンダー作業ブロック ----------
 const TAB_REF_DESC = 'タブの参照（タブID / tmuxセッション名 / タブ名のいずれか）';
 // 入力待ちの種類（main.js / renderer と共通）
-const ATTENTION_KINDS = ['permission', 'question', 'limit', 'unsent'];
+const ATTENTION_KINDS = ['permission', 'question', 'limit', 'error', 'unsent'];
 
 const TOOLS = [
   {
@@ -375,7 +375,7 @@ const TOOLS = [
     name: 'set_tab_attention',
     description:
       'タブが人の入力を待っている印（バッジとは別枠）を付ける・外す。Claude Code のフックから呼ぶ想定。' +
-      'kind: permission=許可ダイアログ / question=選択肢の質問 / limit=使用上限・APIエラーで停止 / unsent=入力欄に未送信の文字。空文字で解除。' +
+      'kind: permission=許可ダイアログ / question=選択肢の質問 / limit=使用上限で停止 / error=API接続断・サーバーエラーで停止 / unsent=入力欄に未送信の文字。空文字で解除。' +
       '付いた瞬間、そのタブを見ていなければ macOS 通知を1回出す。',
     inputSchema: {
       type: 'object',

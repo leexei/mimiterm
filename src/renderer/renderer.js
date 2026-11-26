@@ -260,11 +260,12 @@ function renderTab(tab, group, sectionKey) {
 
   // 人の入力を待っている印（フックが付ける。バッジとは別枠なので 🤔 等を上書きしない）
   if (tab.attention) {
-    const icons = { permission: '🙋', question: '🙋', limit: '⛔', unsent: '✍️' };
+    const icons = { permission: '🙋', question: '🙋', limit: '⛔', error: '🔌', unsent: '✍️' };
     const labels = {
       permission: '許可ダイアログで待機中',
       question: '質問の答えを待機中',
-      limit: '上限/エラーで停止中',
+      limit: '使用上限で停止中',
+      error: '接続断/サーバーエラーで停止中',
       unsent: '入力欄に未送信の文字あり',
     };
     const att = document.createElement('span');

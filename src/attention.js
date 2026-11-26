@@ -1,5 +1,5 @@
 // 入力待ち（attention）の共通定義と、入力欄の未送信テキスト検出
-const ATTENTION_ICON = { permission: '🙋', question: '🙋', limit: '⛔', unsent: '✍️' };
+const ATTENTION_ICON = { permission: '🙋', question: '🙋', limit: '⛔', error: '🔌', unsent: '✍️' };
 
 // tmux capture-pane -e の出力から、薄い文字（SGR 2 = dim）の区間を取り除き、残りのエスケープも外す。
 // Claude Code は入力欄に「次の入力候補」を薄い文字で出すので、それを本物の入力と区別するため。
