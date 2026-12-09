@@ -1594,6 +1594,36 @@ if (!app.requestSingleInstanceLock()) {
       getTabRunState: tabRunState,
       getConductorEvents: latestConductorEvents,
       mutateState,
+      closeTabOps: {
+        getState: loadState,
+        getTabRunState: tabRunState,
+        getClaudeSessions: collectClaudeSessions,
+        // 司令塔へイベントを流さない判定（publishWatching）と同じ: ウィンドウ前面で表示中のタブ
+        getWatchingTabId: () => (win && !win.isDestroyed() && win.isFocused() ? loadState().activeTabId || null : null),
+        mutateState,
+        isShellCommand: (cmd) => !cmd || SHELL_CMDS.includes(cmd),
+        appendClosedRecord: (record) => {
+          fs.mkdirSync(STATE_DIR, { recursive: true });
+          fs.appendFileSync(path.join(STATE_DIR, 'closed-tabs.jsonl'), `${JSON.stringify(record)}\n`);
+        },
+        tmux: {
+          capture: (sess) => tmuxExecP(['capture-pane', '-e', '-p', '-t', sess]),
+          paneCommand: async (sess) => {
+            const out = await tmuxExecP(['display-message', '-p', '-t', sess, '#{pane_current_command}']);
+            return out === null ? null : out.trim();
+          },
+          paneCwd: async (sess) => {
+            const out = await tmuxExecP(['display-message', '-p', '-t', sess, '#{pane_current_path}']);
+            return out === null ? null : out.trim() || null;
+          },
+          sendText: (sess, text) => tmuxExecP(['send-keys', '-t', sess, '-l', text]),
+          sendEnter: (sess) => tmuxExecP(['send-keys', '-t', sess, 'Enter']),
+          kill: async (sess) => {
+            await tmuxExecP(['kill-session', '-t', sess]);
+            fs.rm(path.join(SESSIONS_DIR, `${sess}.json`), { force: true }, () => {});
+          },
+        },
+      },
     });
   });
 }

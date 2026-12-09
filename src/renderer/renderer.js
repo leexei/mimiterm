@@ -750,12 +750,25 @@ function removeTab(tab, killSession) {
   state.tabs = state.tabs.filter((t) => t.id !== tab.id);
   if (state.activeTabId === tab.id) state.activeTabId = null;
   if (state.conductorTabId === tab.id) delete state.conductorTabId;
-  const entry = terms.get(tab.id);
-  terms.delete(tab.id);
   // リモートのセッションは相手側の持ち物なので、タブを消しても終了させない
   if (killSession && !tab.remote) window.mimi.killTmuxSession(tab.tmuxSession);
+  disposeTerm(tab.id);
+}
+
+// main 側（MCP の close_tab）が state からタブを消したとき、残った端末を片付ける。
+// tmux セッションの終了は main 側で済んでいるので、ここでは端末と pty だけを破棄する
+function disposeRemovedTerms() {
+  const alive = new Set(state.tabs.map((t) => t.id));
+  for (const id of [...terms.keys()]) {
+    if (!alive.has(id)) disposeTerm(id);
+  }
+}
+
+function disposeTerm(tabId) {
+  const entry = terms.get(tabId);
+  terms.delete(tabId);
   if (entry) {
-    window.mimi.ptyKill(tab.id);
+    window.mimi.ptyKill(tabId);
     clearTimeout(entry.syncTimer);
     try {
       entry.webgl?.dispose();
@@ -1312,9 +1325,10 @@ window.mimi.onPtyExit((tabId) => {
   updateSidebarActive();
 });
 
-// MCP経由でstateが変更されたら即時反映（ターミナル実体はtabId紐付けなので影響なし）
+// MCP経由でstateが変更されたら即時反映（ターミナル実体はtabId紐付け。close_tab で消えたタブの端末だけ片付ける）
 window.mimi.onStateReload((newState) => {
   state = newState;
+  disposeRemovedTerms();
   applySettings();
   renderQuickbar();
   renderBookmarks();

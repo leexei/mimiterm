@@ -141,7 +141,7 @@ scripts/setup.sh conductor   # hookの登録と ~/.mimiterm/conductor/ の配置
 
 ## MCPツール一覧（Claudeから使える操作）
 
-- タブ系: `list_tabs`（dueToday/contextPct/タブリンク`link`等付き） / `create_tab`（起動コマンド指定可・ハンドオフ用） / `rename_tab` / `create_group` / `move_tab_to_group` / `collapse_group` / `set_tab_badge` / `schedule_tab` / `set_background`
+- タブ系: `list_tabs`（dueToday/contextPct/タブリンク`link`等付き） / `create_tab`（起動コマンド指定可・ハンドオフ用） / `rename_tab` / `create_group` / `move_tab_to_group` / `collapse_group` / `set_tab_badge` / `schedule_tab` / `close_tab`（待機中のタブに /exit → tmux 終了 → タブ削除。作業中・入力待ち・司令塔・表示中のタブは拒否。`dry_run` 可。記録は `~/.mimiterm/closed-tabs.jsonl`） / `set_background`
 - 司令塔系: `conductor_status`（指示してよいタブの現況と直近イベント、対象外タブの一覧） / `set_conductor_tab` / `exclude_tab_from_conductor`（対象外にするのみ。解除はUIから）
 - ブラウザ系: `browser_navigate` / `browser_get_page` / `browser_get_selection` / `browser_get_styles`（セルの計算済み背景色） / `browser_click` / `browser_type` / `browser_screenshot` / `bookmark_list` / `bookmark_add` / `bookmark_remove`
 - その他: `copy_to_clipboard`（貼り付け用の文面をターミナル表示を経由せずクリップボードへ）

@@ -8,10 +8,11 @@ const os = require('os');
 const path = require('path');
 const { autoTabName } = require('./tab-name');
 const { todayStr, sectionOf, isYmd, isDue } = require('./schedule-sections');
+const { closeTab } = require('./close-tab');
 
 const CONFIG_FILE = path.join(os.homedir(), '.mimiterm', 'mcp.json');
 const DEFAULT_PORT = 48237;
-const SERVER_VERSION = '0.6.0';
+const SERVER_VERSION = '0.7.0';
 
 function loadConfig() {
   try {
@@ -441,6 +442,24 @@ const TOOLS = [
       return { ok: true, tab: tabName, scheduledFor: date };
 
     },
+  },
+  {
+    name: 'close_tab',
+    description:
+      '作業が終わったタブを閉じる。Claude が待機中のタブには /exit を送ってシェルに戻るのを確かめてから、tmux セッションを終了してタブを消す。シェルだけのタブはそのまま閉じる。' +
+      '作業中・plan モードで停止中・許可待ち/質問/未送信の文字など入力待ちの印があるタブ・画面にダイアログや入力欄の文字があるタブ・司令塔のタブ・ユーザーが今見ているタブ・リモートタブ・対象外タブは閉じずに reasons を返す（呼び出し元のタブは作業中扱いなので閉じられない）。' +
+      '閉じる前に ~/.mimiterm/closed-tabs.jsonl に記録（タブ名・tmuxセッション・claudeSessionId・作業ディレクトリ・再開コマンド resume）を残すので、claude --resume で戻せる。' +
+      'dry_run: true で、閉じてよいかの判定・起きること・書かれる記録だけを返す（何もしない）。複数閉じるときは dry_run で確かめてから1つずつ呼ぶ。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        tab: { type: 'string', description: TAB_REF_DESC },
+        dry_run: { type: 'boolean', description: 'true なら判定と予定だけ返して閉じない（既定 false）' },
+      },
+      required: ['tab'],
+      additionalProperties: false,
+    },
+    handler: (args, ctx) => closeTab(args, ctx.closeTabOps, resolveTab),
   },
   {
     name: 'set_background',
