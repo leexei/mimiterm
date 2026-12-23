@@ -23,6 +23,27 @@ test('入力候補（薄い文字）だけなら未送信扱いしない', () =>
   assert.equal(judge({ pane: SUGGEST_PANE }).ok, true);
 });
 
+test('灰色（256色 235〜245）のゴーストも未送信扱いしない', () => {
+  for (const c of [235, 240, 245]) {
+    const pane = `会話のログ\n${RULE}\n\x1b[39m❯ \x1b[38;5;${c}m司令塔タブ見てきたから\x1b[39m\n${RULE}\n`;
+    assert.equal(judge({ pane }).ok, true, `color ${c}`);
+  }
+});
+
+test('デフォルト色の入力はゴーストと並んでいても未送信として検知する', () => {
+  const typed = `会話のログ\n${RULE}\n\x1b[39m❯ 打った文字\x1b[38;5;240m候補\x1b[39m\n${RULE}\n`;
+  assert.match(judge({ pane: typed }).reasons.join(), /未送信の文字あり（打った文字）/);
+  const brighter = `会話のログ\n${RULE}\n❯ \x1b[38;5;250m明るい色の入力\x1b[39m\n${RULE}\n`; // 範囲外の色は入力扱い
+  assert.equal(judge({ pane: brighter }).ok, false);
+});
+
+test('実機の形（罫線が灰色 245 で行末リセット無し）でも入力を検知し、ゴーストは無視する', () => {
+  const G = `\x1b[38;5;245m${RULE}\n`;
+  const real = (line) => `会話のログ\n${G}\x1b[39m❯ ${line}\n${G}\x1b[39m  ? for shortcuts\n`;
+  assert.match(judge({ pane: real('打った文字') }).reasons.join(), /未送信の文字あり（打った文字）/);
+  assert.equal(judge({ pane: real('\x1b[38;5;240mTry "refactor style.css"\x1b[39m') }).ok, true);
+});
+
 test('シェルだけのタブと tmux セッション無しのタブは閉じてよい', () => {
   assert.equal(judge({ runState: 'shell', pane: null }).ok, true);
   assert.equal(judgeClose({ tab: baseTab(), state: baseState(baseTab()), runState: null, paneText: null }).ok, true);
