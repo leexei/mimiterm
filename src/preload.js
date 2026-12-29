@@ -1,8 +1,9 @@
 const { contextBridge, ipcRenderer } = require('electron');
-const os = require('os');
 
+// preload はサンドボックス内で動くため require できるのは electron など一部だけ（os は不可）。
+// ここで例外になると window.mimi ごと消えて画面が空になるので、HOME は process.env から取る
 contextBridge.exposeInMainWorld('mimi', {
-  homeDir: os.homedir(),
+  homeDir: process.env.HOME || '',
   loadState: () => ipcRenderer.invoke('state:load'),
   saveState: (state) => ipcRenderer.send('state:save', state),
   ptyCreate: (opts) => ipcRenderer.invoke('pty:create', opts),
