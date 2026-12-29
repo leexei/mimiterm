@@ -1230,6 +1230,8 @@ async function activateTab(tabId, initialCommand) {
   state.activeTabId = tabId;
   seenWaitingTabs.add(tabId); // 開いた=既読
   save();
+  // 会話ビューは開いたタブのtranscript専用なので、別のタブに切り替えたら閉じる
+  if (!convoPane.classList.contains('hidden') && convoCtx.tabId !== tabId) closeConvoPane();
 
   const entry = ensureTerm(tab);
   for (const [id, e] of terms) {
@@ -1779,6 +1781,14 @@ function renderQuickbar(force = false) {
   browserBtn.title = 'ブラウザペインを開く/閉じる';
   browserBtn.addEventListener('click', toggleBrowserPane);
   bar.appendChild(browserBtn);
+  if (convoEligible(state.tabs.find((t) => t.id === state.activeTabId))) {
+    const convoBtn = document.createElement('button');
+    convoBtn.className = 'qc-btn';
+    convoBtn.textContent = '📜';
+    convoBtn.title = '会話ビューを開く/閉じる（他タブとのやりとりを畳んで、本来の会話だけ追える）';
+    convoBtn.addEventListener('click', toggleConvoPane);
+    bar.appendChild(convoBtn);
+  }
 }
 
 function openQuickAddModal() {
@@ -2185,6 +2195,237 @@ document.getElementById('bw-star').addEventListener('click', () => {
 
 // Claude（MCPのbrowser_navigate）からの要求でペインを開く
 window.mimi.onBrowserOpen((url) => openBrowserPane(url));
+
+// ---------- 会話ビュー（司令塔タブ用: transcriptの構造表示・他タブとのやりとりを畳む） ----------
+// ターミナル本体には手を入れず、Claude Code の transcript(JSONL) を併置ペインに構造描画する。
+// 他タブ⇔このタブのやりとり（fold=true）は折りたたみチップにし、本来の会話だけを追えるようにする。
+
+const convoPane = document.getElementById('convo-pane');
+const convoDivider = document.getElementById('convo-divider');
+const convoList = document.getElementById('convo-list');
+const convoNote = document.getElementById('convo-note');
+const convoSearchInput = document.getElementById('convo-search');
+
+function convoSettings() {
+  state.settings = state.settings || {};
+  return state.settings.convo || {};
+}
+
+function saveConvoSettings(patch) {
+  state.settings.convo = { ...convoSettings(), ...patch };
+  save();
+}
+
+// 会話ビューを出すタブ: 司令塔タブと、待ち中継の送り先タブ（settings.attentionRelayTab）だけ
+function convoEligible(tab) {
+  if (!tab || tab.remote) return false;
+  if (tab.id === state.conductorTabId) return true;
+  const ref = state.settings?.attentionRelayTab;
+  return !!ref && (tab.id === ref || tab.name === ref || tab.tmuxSession === ref);
+}
+
+const convoCtx = { tabId: null, path: null, offset: 0, timer: null, pending: false, truncated: false };
+let convoFoldEl = null; // 直前の折りたたみチップ（続くassistant応答を同じチップへ入れる）
+let convoAllOpen = false;
+
+function convoReset() {
+  convoCtx.path = null;
+  convoCtx.offset = 0;
+  convoCtx.truncated = false;
+  convoFoldEl = null;
+  convoList.innerHTML = '';
+}
+
+function openConvoPane() {
+  const tab = state.tabs.find((t) => t.id === state.activeTabId);
+  if (!tab) return;
+  if (convoCtx.tabId !== tab.id) {
+    convoCtx.tabId = tab.id;
+    convoReset();
+  }
+  convoPane.classList.remove('hidden');
+  convoDivider.classList.remove('hidden');
+  const width = convoSettings().width;
+  if (width) convoPane.style.width = `${width}px`;
+  convoPoll();
+  if (!convoCtx.timer) convoCtx.timer = setInterval(convoPoll, 2000);
+}
+
+function closeConvoPane() {
+  convoPane.classList.add('hidden');
+  convoDivider.classList.add('hidden');
+  clearInterval(convoCtx.timer);
+  convoCtx.timer = null;
+}
+
+function toggleConvoPane() {
+  if (convoPane.classList.contains('hidden')) openConvoPane();
+  else closeConvoPane();
+}
+
+function convoShowNote(text) {
+  convoNote.textContent = text || '';
+  convoNote.classList.toggle('hidden', !text);
+}
+
+async function convoPoll() {
+  if (convoCtx.pending) return;
+  const tab = state.tabs.find((t) => t.id === convoCtx.tabId);
+  if (!tab) return;
+  convoCtx.pending = true;
+  try {
+    const r = await window.mimi.convoRead({
+      tmuxSession: tab.tmuxSession,
+      knownPath: convoCtx.path,
+      offset: convoCtx.offset,
+    });
+    if (!r.ok) {
+      convoShowNote(r.reason || 'transcriptが読めなかったよ');
+      return;
+    }
+    if (r.reset) {
+      convoReset();
+      convoCtx.truncated = !!r.truncated;
+    }
+    convoShowNote(convoCtx.truncated ? '長いので先頭は省略したよ（最新の約8MBぶんを表示）' : '');
+    convoCtx.path = r.path;
+    convoCtx.offset = r.offset;
+    if (r.entries.length) convoAppend(r.entries);
+  } catch (err) {
+    convoShowNote('transcriptが読めなかったよ');
+    window.mimi.logError(`convoPoll: ${err}`);
+  } finally {
+    convoCtx.pending = false;
+  }
+}
+
+const convoTime = (ts) => {
+  const d = new Date(ts || NaN);
+  return Number.isNaN(d.getTime())
+    ? ''
+    : `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+};
+
+// テキスト中の mimiterm://tab/ と http(s) リンクをクリック可能にする（他はただの文字）
+function convoBody(text) {
+  const body = document.createElement('div');
+  body.className = 'convo-text';
+  const re = /(mimiterm:\/\/tab\/[A-Za-z0-9-]+|https?:\/\/[^\s)」】>]+)/g;
+  let last = 0;
+  let m;
+  while ((m = re.exec(text))) {
+    if (m.index > last) body.appendChild(document.createTextNode(text.slice(last, m.index)));
+    const a = document.createElement('a');
+    a.className = 'convo-link';
+    a.textContent = m[0];
+    const uri = m[0];
+    a.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      handleLinkOpen(ev, uri);
+    });
+    body.appendChild(a);
+    last = m.index + m[0].length;
+  }
+  body.appendChild(document.createTextNode(text.slice(last)));
+  return body;
+}
+
+function convoMsgEl(e) {
+  const div = document.createElement('div');
+  div.className = `convo-msg convo-${e.role}`;
+  const head = document.createElement('div');
+  head.className = 'convo-head';
+  const who = e.peer ? `📨 ${e.peer.name || '別セッション'}` : e.role === 'user' ? '👤' : '🤖';
+  head.textContent = `${who} ${convoTime(e.ts)}`;
+  div.appendChild(head);
+  div.appendChild(convoBody(e.text));
+  return div;
+}
+
+function convoNewFold(e) {
+  const details = document.createElement('details');
+  details.className = 'convo-fold';
+  if (convoAllOpen) details.open = true;
+  const summary = document.createElement('summary');
+  const firstLine = e.text.split('\n')[0];
+  const label = e.peer ? `📨 ${e.peer.name || '別セッション'}: ` : '🔁 ';
+  summary.textContent = `${label}${firstLine}`.slice(0, 90);
+  summary.title = '他タブとのやりとり（クリックで展開）';
+  const time = document.createElement('span');
+  time.className = 'convo-time';
+  time.textContent = convoTime(e.ts);
+  summary.appendChild(time);
+  details.appendChild(summary);
+  details.appendChild(convoMsgEl(e));
+  return details;
+}
+
+function convoAppend(entries) {
+  const stick = convoList.scrollTop + convoList.clientHeight >= convoList.scrollHeight - 80;
+  for (const e of entries) {
+    if (e.role === 'user') {
+      if (e.fold) {
+        convoFoldEl = convoNewFold(e);
+        convoList.appendChild(convoFoldEl);
+        continue;
+      }
+      convoFoldEl = null;
+      convoList.appendChild(convoMsgEl(e));
+    } else if (convoFoldEl) {
+      // 畳んだ受信メッセージへの応答は同じチップの中へ
+      convoFoldEl.appendChild(convoMsgEl(e));
+    } else {
+      convoList.appendChild(convoMsgEl(e));
+    }
+  }
+  convoApplyFilter();
+  if (stick) convoList.scrollTop = convoList.scrollHeight;
+}
+
+function convoApplyFilter() {
+  const q = convoSearchInput.value.trim().toLowerCase();
+  for (const el of convoList.children) {
+    const hit = !q || el.textContent.toLowerCase().includes(q);
+    el.classList.toggle('hidden', !hit);
+    if (el.tagName !== 'DETAILS') continue;
+    // 検索ヒットした折りたたみは開いて見せる。検索のために開いたものだけ、解除時に畳み直す
+    // （手で開いたチップの状態はいじらない）
+    if (q && hit && !el.open) {
+      el.open = true;
+      el.dataset.searchOpened = '1';
+    } else if (!q && el.dataset.searchOpened) {
+      el.open = false;
+      delete el.dataset.searchOpened;
+    }
+  }
+}
+
+convoSearchInput.addEventListener('input', convoApplyFilter);
+document.getElementById('convo-close').addEventListener('click', closeConvoPane);
+document.getElementById('convo-expand').addEventListener('click', (e) => {
+  convoAllOpen = !convoAllOpen;
+  e.target.textContent = convoAllOpen ? '⊟ 全部畳む' : '⊞ 全展開';
+  for (const el of convoList.querySelectorAll('details')) el.open = convoAllOpen;
+});
+
+// 幅のドラッグ調整（ブラウザペインと同じ作法）
+convoDivider.addEventListener('mousedown', (e) => {
+  e.preventDefault();
+  document.body.classList.add('resizing');
+  const onMove = (ev) => {
+    const right = convoPane.getBoundingClientRect().right;
+    const width = Math.min(window.innerWidth * 0.7, Math.max(280, right - ev.clientX));
+    convoPane.style.width = `${width}px`;
+  };
+  const onUp = () => {
+    document.removeEventListener('mousemove', onMove);
+    document.removeEventListener('mouseup', onUp);
+    document.body.classList.remove('resizing');
+    saveConvoSettings({ width: convoPane.offsetWidth });
+  };
+  document.addEventListener('mousemove', onMove);
+  document.addEventListener('mouseup', onUp);
+});
 
 // ---------- init ----------
 

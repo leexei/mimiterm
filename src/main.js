@@ -538,6 +538,55 @@ ipcMain.on('tmux:kill-session', (_e, name) => {
   fs.rm(path.join(SESSIONS_DIR, `${name}.json`), { force: true }, () => {});
 });
 
+// ---------- 会話ビュー: Claude Code の transcript(JSONL) を差分読みして構造化エントリで返す ----------
+// transcript の場所は statusline tap が書く ~/.mimiterm/sessions/<tmuxセッション>.json の transcript_path。
+// knownPath/offset はレンダラーが持ち回り、パスが変わった（新しいセッション）/縮んだ時は reset=true で読み直す。
+const { parseTranscript, compileFoldPatterns } = require('./convo');
+const CONVO_MAX_INITIAL = 8 * 1024 * 1024; // 初回読みの上限（巨大transcriptでUIを固めない）
+
+ipcMain.handle('convo:read', (_e, { tmuxSession, knownPath, offset }) => {
+  let info = null;
+  try {
+    info = JSON.parse(fs.readFileSync(path.join(SESSIONS_DIR, `${tmuxSession}.json`), 'utf8'));
+  } catch {
+    return { ok: false, reason: 'このタブのClaudeセッション情報がまだ届いていないよ（Claude起動後に出力があると届く）' };
+  }
+  const transcriptPath = info.transcript_path;
+  if (!transcriptPath) return { ok: false, reason: 'transcriptの場所が分からないよ' };
+  let st;
+  try {
+    st = fs.statSync(transcriptPath);
+  } catch {
+    return { ok: false, reason: 'transcriptファイルが見つからないよ' };
+  }
+  let from = offset;
+  let reset = false;
+  let truncated = false;
+  if (transcriptPath !== knownPath || !Number.isFinite(from) || from < 0 || from > st.size) {
+    reset = true;
+    from = 0;
+  }
+  if (reset && st.size > CONVO_MAX_INITIAL) {
+    from = st.size - CONVO_MAX_INITIAL; // 行の途中から始まるが、不完全な先頭行はパーサが読み飛ばす
+    truncated = true;
+  }
+  if (from >= st.size) return { ok: true, path: transcriptPath, offset: from, entries: [], reset, truncated };
+  const size = st.size - from;
+  const buf = Buffer.alloc(size);
+  const fd = fs.openSync(transcriptPath, 'r');
+  try {
+    fs.readSync(fd, buf, 0, size, from);
+  } finally {
+    fs.closeSync(fd);
+  }
+  // 書き込み途中の最終行は次回に回す（完全な行だけパースする）
+  const lastNl = buf.lastIndexOf(0x0a);
+  if (lastNl === -1) return { ok: true, path: transcriptPath, offset: from, entries: [], reset, truncated };
+  const chunk = buf.subarray(0, lastNl + 1).toString('utf8');
+  const entries = parseTranscript(chunk, compileFoldPatterns(loadState().settings?.convo?.foldPatterns));
+  return { ok: true, path: transcriptPath, offset: from + lastNl + 1, entries, reset, truncated };
+});
+
 // ターミナル出力中のリンクをOS既定ブラウザで開く（http/https以外は開かない）
 ipcMain.on('link:open-external', (_e, url) => {
   if (typeof url === 'string' && /^https?:\/\//.test(url)) shell.openExternal(url);

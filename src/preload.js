@@ -28,6 +28,7 @@ contextBridge.exposeInMainWorld('mimi', {
   diagnosePrepare: (opts) => ipcRenderer.invoke('diagnose:prepare', opts),
   copyText: (text) => ipcRenderer.send('clipboard:write', text),
   getCalendar: () => ipcRenderer.invoke('calendar:get'),
+  convoRead: (opts) => ipcRenderer.invoke('convo:read', opts),
   onCalendarUpdate: (cb) => ipcRenderer.on('calendar:update', (_e, data) => cb(data)),
   onTabActivate: (cb) => ipcRenderer.on('tab:activate', (_e, tabId) => cb(tabId)),
   // 画面側で起きた例外をファイル（~/.mimiterm/renderer.log）へ残す
