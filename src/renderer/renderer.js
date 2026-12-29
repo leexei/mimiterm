@@ -2228,6 +2228,7 @@ function convoEligible(tab) {
 
 const convoCtx = { tabId: null, path: null, offset: 0, timer: null, pending: false, truncated: false };
 let convoFoldEl = null; // 直前の折りたたみチップ（続くassistant応答を同じチップへ入れる）
+let convoFoldTailRow = null; // チップ直後に昇格表示している「現時点で最後の応答」の行
 let convoAllOpen = false;
 let convoConsoleHidden = true; // 反転モード中にコンソール(#main)をしまっているか（セッション内のみ保持）
 let convoSending = false;
@@ -2237,6 +2238,7 @@ function convoReset() {
   convoCtx.offset = 0;
   convoCtx.truncated = false;
   convoFoldEl = null;
+  convoFoldTailRow = null;
   convoList.innerHTML = '';
 }
 
@@ -2364,19 +2366,26 @@ function convoBody(text) {
   return body;
 }
 
+// 吹き出しの表示名。settings.convo.names = { user, assistant } で変えられる（既定は汎用名）
+function convoNames() {
+  const n = convoSettings().names || {};
+  return { user: n.user || 'あなた', assistant: n.assistant || 'Claude' };
+}
+
 function convoMsgEl(e) {
   const div = document.createElement('div');
   div.className = `convo-msg convo-${e.role}`;
   const head = document.createElement('div');
   head.className = 'convo-head';
   // 畳んだ受信（他タブからの注入・シグナル）を「あなた」と表示しないよう区別する
+  const names = convoNames();
   const who = e.peer
     ? `📨 ${e.peer.name || '別セッション'}`
     : e.role === 'user'
       ? e.fold
         ? '🔁 受信'
-        : '👤 あなた'
-      : '🤖 Claude';
+        : names.user
+      : names.assistant;
   head.textContent = `${who} ${convoTime(e.ts)}`;
   div.appendChild(head);
   div.appendChild(convoBody(e.text));
@@ -2409,24 +2418,46 @@ function convoAddPending(text) {
   div.className = 'convo-msg convo-user convo-pending';
   const head = document.createElement('div');
   head.className = 'convo-head';
-  head.textContent = `👤 あなた ${convoTime(Date.now())} ・ ⏳送信済み（Claudeが読むと確定表示になるよ）`;
+  head.textContent = `${convoNames().user} ${convoTime(Date.now())} ・ ⏳送信済み（相手が読むと確定表示になるよ）`;
   div.appendChild(head);
   div.appendChild(convoBody(text));
   const row = convoRow('user', div);
   row.classList.add('convo-pending-row');
   row.dataset.text = text;
   convoList.appendChild(row);
-  convoList.scrollTop = convoList.scrollHeight;
+  convoScrollBottom();
+  return row;
 }
 
-// transcriptに本物のユーザー発言が載ったら、一致するローカルエコーを置き換える
-function convoResolvePending(text) {
-  for (const el of convoList.querySelectorAll('.convo-pending-row')) {
-    if (el.dataset.text === text) {
-      el.remove();
-      return;
+// 最下部へスクロール。直後のレイアウト変化（入力中インジケーターの出現・アバター読込など）で
+// ずれても追従するよう、次フレームでもう一度合わせる
+function convoScrollBottom() {
+  convoList.scrollTop = convoList.scrollHeight;
+  requestAnimationFrame(() => {
+    convoList.scrollTop = convoList.scrollHeight;
+  });
+}
+
+// transcriptに本物のユーザー発言が載ったら、同じローカルエコーの枠をその場で確定表示に変える
+// （枠を増やさない: 破線の枠が実線になるだけ）。一致したら true＝呼び出し側は新しい枠を作らない
+function convoResolvePending(e) {
+  const norm = (s) => s.replace(/\s+/g, ' ').trim();
+  const text = e.text.trim();
+  for (const pass of ['exact', 'norm']) {
+    for (const row of convoList.querySelectorAll('.convo-pending-row')) {
+      const stored = row.dataset.text || '';
+      if (pass === 'exact' ? stored !== text : norm(stored) !== norm(text)) continue;
+      row.classList.remove('convo-pending-row');
+      const msg = row.querySelector('.convo-msg');
+      if (msg) {
+        msg.classList.remove('convo-pending');
+        const head = msg.querySelector('.convo-head');
+        if (head) head.textContent = `${convoNames().user} ${convoTime(e.ts)}`;
+      }
+      return true;
     }
   }
+  return false;
 }
 
 function convoNewFold(e) {
@@ -2453,21 +2484,31 @@ function convoAppend(entries) {
     if (e.role === 'user') {
       if (e.fold) {
         convoFoldEl = convoNewFold(e);
+        convoFoldTailRow = null; // 直前ターンの最終応答は昇格したまま残す
         convoList.appendChild(convoFoldEl);
         continue;
       }
       convoFoldEl = null;
-      convoResolvePending(e.text.trim());
-      convoList.appendChild(convoRow('user', convoMsgEl(e)));
+      convoFoldTailRow = null;
+      // 入力欄から送った分のエコーがあれば、その枠を確定表示に変えるだけ（枠を二重にしない）
+      if (!convoResolvePending(e)) convoList.appendChild(convoRow('user', convoMsgEl(e)));
     } else if (convoFoldEl) {
-      // 畳んだ受信メッセージへの応答は同じチップの中へ（アバターなしのコンパクト表示）
-      convoFoldEl.appendChild(convoMsgEl(e));
+      // 畳んだ受信への応答でも、ターンの「現時点で最後の応答」は常にチップの外へ昇格表示する
+      // （最終応答がアコーディオンに埋もれて気づけない問題の対策）。
+      // 新しい応答が来たら、昇格中だったものは途中経過としてチップの中へ降格する
+      if (convoFoldTailRow) {
+        const prev = convoFoldTailRow.querySelector('.convo-msg');
+        if (prev) convoFoldEl.appendChild(prev);
+        convoFoldTailRow.remove();
+      }
+      convoFoldTailRow = convoRow('assistant', convoMsgEl(e));
+      convoList.appendChild(convoFoldTailRow);
     } else {
       convoList.appendChild(convoRow('assistant', convoMsgEl(e)));
     }
   }
   convoApplyFilter();
-  if (stick) convoList.scrollTop = convoList.scrollHeight;
+  if (stick) convoScrollBottom();
 }
 
 function convoApplyFilter() {
@@ -2545,16 +2586,19 @@ async function convoSubmit() {
   convoSending = true;
   convoSendBtn.disabled = true;
   convoSendBtn.textContent = '送信中…';
+  // 送信検証（約2秒）より先にポーリングが確定枠を描くと二重表示になるため、エコーは送信前に出す
+  const pendingRow = convoAddPending(text);
   try {
     const r = await window.mimi.convoSend({ tmuxSession: tab.tmuxSession, text });
     if (r.ok) {
       convoTextarea.value = '';
-      convoAddPending(text);
       convoPoll();
     } else {
+      pendingRow.remove();
       showToast(r.reason || '送れなかったよ');
     }
   } catch (err) {
+    pendingRow.remove();
     showToast('送れなかったよ');
     window.mimi.logError(`convoSubmit: ${err}`);
   } finally {
@@ -2574,13 +2618,16 @@ convoTextarea.addEventListener('keydown', (e) => {
   }
 });
 
-// ヘッダの状態表示（コンテキスト%・モデル・許可モード）。claude:sessionsの受信ごとに更新
+// ヘッダの状態表示（コンテキスト%・モデル・許可モード）と「入力中…」インジケーター。
+// claude:sessionsの受信（1.5秒毎）ごとに更新。入力中判定は稼働判定（workingMap・4信号）をそのまま使う
 function updateConvoStatus() {
   const statusEl = document.getElementById('convo-status');
+  const typingEl = document.getElementById('convo-typing');
   const tab = state.tabs.find((t) => t.id === convoCtx.tabId);
   const info = tab && claudeSessions[tab.tmuxSession];
   if (convoPane.classList.contains('hidden') || !info) {
     statusEl.textContent = '';
+    typingEl.classList.add('hidden');
     return;
   }
   const parts = [];
@@ -2588,6 +2635,21 @@ function updateConvoStatus() {
   if (info.pct != null) parts.push(`${info.pct}%`);
   if (info.permissionMode) parts.push(`🛡 ${info.permissionMode}`);
   statusEl.textContent = parts.join(' ・ ');
+  const typing = !!workingMap[tab.tmuxSession];
+  // インジケーターの出現/消滅でリストの高さが変わり、最下部が隠れる（FB6）。
+  // 変化の前に「ほぼ最下部にいたか」を控え、変化後に追従スクロールする
+  const wasHidden = typingEl.classList.contains('hidden');
+  const nearBottom = convoList.scrollTop + convoList.clientHeight >= convoList.scrollHeight - 80;
+  if (typing && typingEl.classList.contains('hidden')) {
+    const img = document.getElementById('convo-typing-avatar');
+    if (!img.getAttribute('src')) {
+      img.src = CONVO_AVATARS.assistant;
+      img.addEventListener('error', () => img.classList.add('hidden'), { once: true });
+    }
+    document.getElementById('convo-typing-name').textContent = `${convoNames().assistant}が入力中`;
+  }
+  typingEl.classList.toggle('hidden', !typing);
+  if (wasHidden === typing && nearBottom) convoScrollBottom();
 }
 
 // 反転モード中、自分のタブに待ち（許可・質問など）が立ったらコンソールを自動で出す。

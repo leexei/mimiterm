@@ -1046,6 +1046,54 @@ body.resizing #terminals {
   margin-top: 2px;
 }
 
+/* メッセージアプリ風の「入力中…」インジケーター */
+#convo-typing {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px 8px;
+  font-size: 11px;
+  color: var(--fg-dim);
+}
+
+#convo-typing.hidden {
+  display: none;
+}
+
+.convo-dots {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.convo-dots i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--fg-dim);
+  animation: convo-dot 1.2s infinite ease-in-out;
+}
+
+.convo-dots i:nth-child(2) {
+  animation-delay: 0.2s;
+}
+
+.convo-dots i:nth-child(3) {
+  animation-delay: 0.4s;
+}
+
+@keyframes convo-dot {
+  0%,
+  60%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.4;
+  }
+  30% {
+    transform: translateY(-4px);
+    opacity: 1;
+  }
+}
+
 /* 送信済みでtranscript反映待ちのローカルエコー */
 .convo-pending {
   border-style: dashed;
