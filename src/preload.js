@@ -1,6 +1,8 @@
 const { contextBridge, ipcRenderer } = require('electron');
+const os = require('os');
 
 contextBridge.exposeInMainWorld('mimi', {
+  homeDir: os.homedir(),
   loadState: () => ipcRenderer.invoke('state:load'),
   saveState: (state) => ipcRenderer.send('state:save', state),
   ptyCreate: (opts) => ipcRenderer.invoke('pty:create', opts),

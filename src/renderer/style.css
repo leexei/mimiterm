@@ -1011,21 +1011,39 @@ body.resizing #terminals {
 .convo-user {
   background: color-mix(in srgb, var(--accent) 14%, transparent);
   border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
-  margin-left: 15%;
   border-bottom-right-radius: 2px;
 }
 
 .convo-assistant {
   border: 1px solid var(--bg-hover);
-  margin-right: 15%;
   border-bottom-left-radius: 2px;
 }
 
-/* 折りたたみチップ内（他タブとのやりとり）は左右寄せをしない */
-.convo-fold .convo-user,
-.convo-fold .convo-assistant {
-  margin-left: 0;
-  margin-right: 0;
+/* アバター付きの行。ユーザーは右端にアバター＋右寄せ、Claudeは左 */
+.convo-row {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 8px 0;
+}
+
+.convo-row-user {
+  flex-direction: row-reverse;
+}
+
+.convo-row .convo-msg {
+  margin: 0;
+  max-width: 85%;
+  min-width: 0;
+}
+
+.convo-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+  margin-top: 2px;
 }
 
 /* 送信済みでtranscript反映待ちのローカルエコー */

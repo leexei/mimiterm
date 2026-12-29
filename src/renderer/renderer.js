@@ -2383,24 +2383,45 @@ function convoMsgEl(e) {
   return div;
 }
 
+// アバター画像（任意）: ~/.mimiterm/avatars/user.png / assistant.png を置くと吹き出し横に出る。
+// 無ければ onerror で画像だけ消え、ラベル表示のまま（リポジトリに個人画像を入れないための規約パス）
+const CONVO_AVATARS = {
+  user: encodeURI(`file://${window.mimi.homeDir}/.mimiterm/avatars/user.png`),
+  assistant: encodeURI(`file://${window.mimi.homeDir}/.mimiterm/avatars/assistant.png`),
+};
+
+function convoRow(role, msgEl) {
+  const row = document.createElement('div');
+  row.className = `convo-row convo-row-${role}`;
+  const img = document.createElement('img');
+  img.className = 'convo-avatar';
+  img.src = CONVO_AVATARS[role];
+  img.addEventListener('error', () => img.remove());
+  row.appendChild(img);
+  row.appendChild(msgEl);
+  return row;
+}
+
 // 入力欄から送った直後のローカルエコー。「送信はされたが、まだtranscriptに載っていない」間を可視化する
 // （Claudeが作業中だと入力はキューに入り、ターンが始まるまでtranscriptに現れないため）
 function convoAddPending(text) {
   const div = document.createElement('div');
   div.className = 'convo-msg convo-user convo-pending';
-  div.dataset.text = text;
   const head = document.createElement('div');
   head.className = 'convo-head';
   head.textContent = `👤 あなた ${convoTime(Date.now())} ・ ⏳送信済み（Claudeが読むと確定表示になるよ）`;
   div.appendChild(head);
   div.appendChild(convoBody(text));
-  convoList.appendChild(div);
+  const row = convoRow('user', div);
+  row.classList.add('convo-pending-row');
+  row.dataset.text = text;
+  convoList.appendChild(row);
   convoList.scrollTop = convoList.scrollHeight;
 }
 
 // transcriptに本物のユーザー発言が載ったら、一致するローカルエコーを置き換える
 function convoResolvePending(text) {
-  for (const el of convoList.querySelectorAll('.convo-pending')) {
+  for (const el of convoList.querySelectorAll('.convo-pending-row')) {
     if (el.dataset.text === text) {
       el.remove();
       return;
@@ -2437,12 +2458,12 @@ function convoAppend(entries) {
       }
       convoFoldEl = null;
       convoResolvePending(e.text.trim());
-      convoList.appendChild(convoMsgEl(e));
+      convoList.appendChild(convoRow('user', convoMsgEl(e)));
     } else if (convoFoldEl) {
-      // 畳んだ受信メッセージへの応答は同じチップの中へ
+      // 畳んだ受信メッセージへの応答は同じチップの中へ（アバターなしのコンパクト表示）
       convoFoldEl.appendChild(convoMsgEl(e));
     } else {
-      convoList.appendChild(convoMsgEl(e));
+      convoList.appendChild(convoRow('assistant', convoMsgEl(e)));
     }
   }
   convoApplyFilter();
