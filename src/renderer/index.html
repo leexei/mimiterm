@@ -37,18 +37,24 @@
         <button id="sb-copy" title="直近の回答から貼り付け用の文面を装飾なしでコピー（クリック=コードブロック/引用 / Shift+クリック=回答全文）">📋 文面をコピー</button>
         <button id="sb-handoff" title="スナップショットを書いて新しいタブへ引き継ぐ">🔀 ハンドオフ</button>
       </div>
-      <div id="toast"></div>
     </main>
     <div id="convo-divider" class="hidden"></div>
     <div id="convo-pane" class="hidden">
       <div id="convo-toolbar">
         <span id="convo-title">📜 会話ビュー</span>
+        <span id="convo-status" title="コンテキスト使用率・モデル・許可モード（statuslineから取得）"></span>
         <input id="convo-search" placeholder="検索（折りたたみの中も探す）" spellcheck="false" />
         <button id="convo-expand" title="折りたたみを全部開く / 閉じる">⊞ 全展開</button>
+        <button id="convo-flip" title="会話ビューを主役（メイン表示）にするか、ターミナル横のドロワーにするかを切り替える"></button>
+        <button id="convo-console" title="生コンソール（ターミナル）を出す/しまう">🖥 コンソール</button>
         <button id="convo-close" title="会話ビューを閉じる">✕</button>
       </div>
       <div id="convo-note" class="hidden"></div>
       <div id="convo-list"></div>
+      <div id="convo-input">
+        <textarea id="convo-text" rows="3" placeholder="メッセージ（Enterで送信・Shift+Enterで改行）。/コマンド補完や許可・質問への回答は🖥コンソールで" spellcheck="false"></textarea>
+        <button id="convo-send" title="入力をこのタブのClaudeへ送信する">送信</button>
+      </div>
     </div>
     <div id="browser-divider" class="hidden"></div>
     <div id="browser-pane" class="hidden">
@@ -65,6 +71,8 @@
       <!-- Electron既定のUAだとSSO IdPに弾かれることがあるためChrome相当のUAを名乗る -->
       <webview id="bw-view" partition="persist:browser" allowpopups="true" useragent="Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"></webview>
     </div>
+    <!-- #main（コンソール）を畳んでも見えるよう、トーストはアプリ直下に置く -->
+    <div id="toast"></div>
   </div>
   <script src="../../node_modules/@xterm/xterm/lib/xterm.js"></script>
   <script src="../../node_modules/@xterm/addon-fit/lib/addon-fit.js"></script>

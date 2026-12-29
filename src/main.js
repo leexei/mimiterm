@@ -587,6 +587,36 @@ ipcMain.handle('convo:read', (_e, { tmuxSession, knownPath, offset }) => {
   return { ok: true, path: transcriptPath, offset: from + lastNl + 1, entries, reset, truncated };
 });
 
+// 会話ビューの入力欄からの送信。文字と Enter を分けて送り（同時だと貼り付け扱いで Enter が消える）、
+// 入力欄が空になったかを capture-pane で検証して再送する（~/scripts/tab-send.py と同じ作法）。
+// ダイアログ表示中・入力欄に未送信の文字がある時は、画面を壊さないよう送らずに断る。
+ipcMain.handle('convo:send', async (_e, { tmuxSession, text }) => {
+  const body = String(text || '').replace(/\s+$/, '');
+  if (!body.trim()) return { ok: false, reason: '空メッセージだよ' };
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const capture = () => tmuxExecP(['capture-pane', '-e', '-p', '-t', tmuxSession]);
+  let pane;
+  try {
+    pane = await capture();
+  } catch {
+    return { ok: false, reason: 'tmuxセッションが見つからないよ' };
+  }
+  if (dialogVisible(pane)) return { ok: false, reason: 'ダイアログ表示中だよ（🖥コンソールで答えてから送ってね）' };
+  if (unsentInputText(pane)) return { ok: false, reason: '入力欄に未送信の文字があるよ（🖥コンソールで確認してね）' };
+  await tmuxExecP(['send-keys', '-t', tmuxSession, '-l', body]);
+  await sleep(800);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await tmuxExecP(['send-keys', '-t', tmuxSession, 'Enter']);
+    await sleep(1000);
+    try {
+      if (!unsentInputText(await capture())) return { ok: true };
+    } catch {
+      return { ok: true }; // セッションが読めなくなった時は送信済みとみなす（以後はコンソールで確認）
+    }
+  }
+  return { ok: false, reason: 'Enterが通らなかったみたい（🖥コンソールで確認してね）' };
+});
+
 // ターミナル出力中のリンクをOS既定ブラウザで開く（http/https以外は開かない）
 ipcMain.on('link:open-external', (_e, url) => {
   if (typeof url === 'string' && /^https?:\/\//.test(url)) shell.openExternal(url);

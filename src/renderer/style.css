@@ -1067,6 +1067,98 @@ body.resizing #terminals {
   text-decoration: underline;
 }
 
+#convo-status {
+  font-size: 11px;
+  color: var(--fg-dim);
+  white-space: nowrap;
+}
+
+/* 入力欄と🖥コンソールボタンは反転（メイン表示）モードだけで出す */
+#convo-input,
+#convo-console {
+  display: none;
+}
+
+/* ---- 反転モード: 会話ビューが主役、コンソール(#main)が右側の控え ---- */
+/* DOMは動かさず flex の order だけで並べ替える（xterm/WebGLを壊さないため） */
+#app.convo-main #sidebar {
+  order: 1;
+}
+#app.convo-main #sidebar-divider {
+  order: 2;
+}
+#app.convo-main #convo-pane {
+  order: 3;
+  flex: 1;
+  min-width: 0;
+}
+#app.convo-main #convo-divider {
+  order: 4;
+}
+#app.convo-main #main {
+  order: 5;
+  flex: none;
+  min-width: 320px;
+}
+#app.convo-main #browser-divider {
+  order: 6;
+}
+#app.convo-main #browser-pane {
+  order: 7;
+}
+
+#app.convo-main #convo-console {
+  display: inline-block;
+}
+
+#app.convo-main #convo-input {
+  display: flex;
+  gap: 6px;
+  padding: 8px;
+  border-top: 1px solid var(--bg-hover);
+  align-items: flex-end;
+}
+
+#convo-text {
+  flex: 1;
+  min-width: 0;
+  background: var(--bg);
+  border: 1px solid var(--bg-active);
+  border-radius: 8px;
+  color: var(--fg);
+  font-size: 13px;
+  font-family: inherit;
+  line-height: 1.5;
+  padding: 8px 10px;
+  outline: none;
+  resize: vertical;
+  min-height: 40px;
+}
+
+#convo-text:focus {
+  border-color: var(--accent);
+}
+
+#convo-send {
+  background: var(--bg-hover);
+  border: none;
+  color: var(--fg);
+  font-size: 12px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+#convo-send:hover {
+  background: var(--bg-active);
+}
+
+#convo-send:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 #browser-pane {
   width: 45%;
   min-width: 320px;
@@ -1163,7 +1255,7 @@ body.resizing #terminals {
 
 /* 復旧トリアージの結果通知。ターミナル右下に浮かせる */
 #toast {
-  position: absolute;
+  position: fixed; /* コンソール(#main)を畳んでいても見えるように画面基準 */
   right: 16px;
   bottom: 44px;
   max-width: 420px;

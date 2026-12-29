@@ -1336,6 +1336,7 @@ window.mimi.onStateReload((newState) => {
   renderBookmarks();
   render();
   consumePendingTabs();
+  convoAutoShowConsole(); // 反転表示中に待ちが立ったらコンソールを出す
 });
 
 // MCPのcreate_tabで作られたタブは、レンダラー側でtmuxセッションを起動して初期コマンドを流す
@@ -1420,10 +1421,11 @@ window.mimi.onClaudeSessions(({ sessions, activity, paneCommands: cmds, working,
   workingMap = working ?? {};
   shellProcsMap = shellProcs ?? {};
   paneCommands = cmds ?? {};
-  // 補助UI（利用制限バー・クイックバー）の例外で本体のステータス更新を道連れにしない
+  // 補助UI（利用制限バー・クイックバー・会話ビューの状態表示）の例外で本体のステータス更新を道連れにしない
   try {
     renderRateLimits(rateLimits);
     renderQuickbar();
+    updateConvoStatus();
   } catch (e) {
     window.mimi.logError(`aux render error: ${e.stack || e}`);
   }
@@ -2227,6 +2229,8 @@ function convoEligible(tab) {
 const convoCtx = { tabId: null, path: null, offset: 0, timer: null, pending: false, truncated: false };
 let convoFoldEl = null; // 直前の折りたたみチップ（続くassistant応答を同じチップへ入れる）
 let convoAllOpen = false;
+let convoConsoleHidden = true; // 反転モード中にコンソール(#main)をしまっているか（セッション内のみ保持）
+let convoSending = false;
 
 function convoReset() {
   convoCtx.path = null;
@@ -2234,6 +2238,36 @@ function convoReset() {
   convoCtx.truncated = false;
   convoFoldEl = null;
   convoList.innerHTML = '';
+}
+
+// 反転（メイン表示）モード: 会話ビューを主役に、コンソール(#main)を右の控えにする。
+// DOMは動かさず #app.convo-main の flex order だけで並べ替える（xterm/WebGLを壊さないため）
+function applyConvoLayout() {
+  const mainEl = document.getElementById('main');
+  const open = !convoPane.classList.contains('hidden');
+  const mainView = open && !!convoSettings().mainView;
+  document.getElementById('app').classList.toggle('convo-main', mainView);
+  if (mainView) {
+    convoPane.style.width = ''; // flex:1 に任せる
+    mainEl.style.width = `${convoSettings().consoleWidth || 480}px`;
+    mainEl.classList.toggle('hidden', convoConsoleHidden);
+    convoDivider.classList.toggle('hidden', convoConsoleHidden);
+  } else {
+    mainEl.classList.remove('hidden');
+    mainEl.style.width = '';
+    const width = convoSettings().width;
+    convoPane.style.width = width ? `${width}px` : '';
+    convoDivider.classList.toggle('hidden', !open);
+  }
+  const flipBtn = document.getElementById('convo-flip');
+  flipBtn.textContent = mainView ? '⇄ ドロワーに戻す' : '⇄ メイン表示';
+  const consoleBtn = document.getElementById('convo-console');
+  consoleBtn.textContent = convoConsoleHidden ? '🖥 コンソール' : '🖥 しまう';
+  // コンソールを出し直した時はターミナルを今の枠に合わせ直す
+  if (!mainEl.classList.contains('hidden')) {
+    const entry = terms.get(state.activeTabId);
+    if (entry?.attached) entry.fit.fit();
+  }
 }
 
 function openConvoPane() {
@@ -2244,9 +2278,8 @@ function openConvoPane() {
     convoReset();
   }
   convoPane.classList.remove('hidden');
-  convoDivider.classList.remove('hidden');
-  const width = convoSettings().width;
-  if (width) convoPane.style.width = `${width}px`;
+  convoConsoleHidden = true;
+  applyConvoLayout();
   convoPoll();
   if (!convoCtx.timer) convoCtx.timer = setInterval(convoPoll, 2000);
 }
@@ -2256,6 +2289,7 @@ function closeConvoPane() {
   convoDivider.classList.add('hidden');
   clearInterval(convoCtx.timer);
   convoCtx.timer = null;
+  applyConvoLayout(); // 反転を解いてコンソールを戻す
 }
 
 function toggleConvoPane() {
@@ -2408,24 +2442,110 @@ document.getElementById('convo-expand').addEventListener('click', (e) => {
   for (const el of convoList.querySelectorAll('details')) el.open = convoAllOpen;
 });
 
-// 幅のドラッグ調整（ブラウザペインと同じ作法）
+// 幅のドラッグ調整（ブラウザペインと同じ作法）。
+// 通常モードは会話ビュー（右側）の幅、反転モードはコンソール(#main・右側)の幅を変える
 convoDivider.addEventListener('mousedown', (e) => {
   e.preventDefault();
   document.body.classList.add('resizing');
+  const mainView = document.getElementById('app').classList.contains('convo-main');
+  const target = mainView ? document.getElementById('main') : convoPane;
+  const minWidth = mainView ? 320 : 280;
   const onMove = (ev) => {
-    const right = convoPane.getBoundingClientRect().right;
-    const width = Math.min(window.innerWidth * 0.7, Math.max(280, right - ev.clientX));
-    convoPane.style.width = `${width}px`;
+    const right = target.getBoundingClientRect().right;
+    const width = Math.min(window.innerWidth * 0.7, Math.max(minWidth, right - ev.clientX));
+    target.style.width = `${width}px`;
   };
   const onUp = () => {
     document.removeEventListener('mousemove', onMove);
     document.removeEventListener('mouseup', onUp);
     document.body.classList.remove('resizing');
-    saveConvoSettings({ width: convoPane.offsetWidth });
+    saveConvoSettings(mainView ? { consoleWidth: target.offsetWidth } : { width: target.offsetWidth });
+    if (mainView) {
+      const entry = terms.get(state.activeTabId);
+      if (entry?.attached) entry.fit.fit();
+    }
   };
   document.addEventListener('mousemove', onMove);
   document.addEventListener('mouseup', onUp);
 });
+
+document.getElementById('convo-flip').addEventListener('click', () => {
+  saveConvoSettings({ mainView: !convoSettings().mainView });
+  applyConvoLayout();
+});
+
+document.getElementById('convo-console').addEventListener('click', () => {
+  convoConsoleHidden = !convoConsoleHidden;
+  applyConvoLayout();
+});
+
+// ---- 反転モードの入力欄: HTMLのtextareaからptyへ送る（IME・ペーストはネイティブ） ----
+
+const convoTextarea = document.getElementById('convo-text');
+const convoSendBtn = document.getElementById('convo-send');
+
+async function convoSubmit() {
+  const tab = state.tabs.find((t) => t.id === convoCtx.tabId);
+  const text = convoTextarea.value.trim();
+  if (!tab || !text || convoSending) return;
+  convoSending = true;
+  convoSendBtn.disabled = true;
+  convoSendBtn.textContent = '送信中…';
+  try {
+    const r = await window.mimi.convoSend({ tmuxSession: tab.tmuxSession, text });
+    if (r.ok) {
+      convoTextarea.value = '';
+      convoPoll();
+    } else {
+      showToast(r.reason || '送れなかったよ');
+    }
+  } catch (err) {
+    showToast('送れなかったよ');
+    window.mimi.logError(`convoSubmit: ${err}`);
+  } finally {
+    convoSending = false;
+    convoSendBtn.disabled = false;
+    convoSendBtn.textContent = '送信';
+    convoTextarea.focus();
+  }
+}
+
+convoSendBtn.addEventListener('click', convoSubmit);
+convoTextarea.addEventListener('keydown', (e) => {
+  if (e.isComposing || e.keyCode === 229) return; // IME変換中のEnterは確定
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    convoSubmit();
+  }
+});
+
+// ヘッダの状態表示（コンテキスト%・モデル・許可モード）。claude:sessionsの受信ごとに更新
+function updateConvoStatus() {
+  const statusEl = document.getElementById('convo-status');
+  const tab = state.tabs.find((t) => t.id === convoCtx.tabId);
+  const info = tab && claudeSessions[tab.tmuxSession];
+  if (convoPane.classList.contains('hidden') || !info) {
+    statusEl.textContent = '';
+    return;
+  }
+  const parts = [];
+  if (info.model) parts.push(info.model);
+  if (info.pct != null) parts.push(`${info.pct}%`);
+  if (info.permissionMode) parts.push(`🛡 ${info.permissionMode}`);
+  statusEl.textContent = parts.join(' ・ ');
+}
+
+// 反転モード中、自分のタブに待ち（許可・質問など）が立ったらコンソールを自動で出す。
+// 許可ダイアログやAskUserQuestionは生TUIでしか答えられないため
+function convoAutoShowConsole() {
+  if (!document.getElementById('app').classList.contains('convo-main')) return;
+  if (!convoConsoleHidden) return;
+  const tab = state.tabs.find((t) => t.id === convoCtx.tabId);
+  if (!tab?.attention) return;
+  convoConsoleHidden = false;
+  applyConvoLayout();
+  showToast('入力待ちになったのでコンソールを出したよ');
+}
 
 // ---------- init ----------
 
