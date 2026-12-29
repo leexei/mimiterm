@@ -2369,11 +2369,43 @@ function convoMsgEl(e) {
   div.className = `convo-msg convo-${e.role}`;
   const head = document.createElement('div');
   head.className = 'convo-head';
-  const who = e.peer ? `📨 ${e.peer.name || '別セッション'}` : e.role === 'user' ? '👤' : '🤖';
+  // 畳んだ受信（他タブからの注入・シグナル）を「あなた」と表示しないよう区別する
+  const who = e.peer
+    ? `📨 ${e.peer.name || '別セッション'}`
+    : e.role === 'user'
+      ? e.fold
+        ? '🔁 受信'
+        : '👤 あなた'
+      : '🤖 Claude';
   head.textContent = `${who} ${convoTime(e.ts)}`;
   div.appendChild(head);
   div.appendChild(convoBody(e.text));
   return div;
+}
+
+// 入力欄から送った直後のローカルエコー。「送信はされたが、まだtranscriptに載っていない」間を可視化する
+// （Claudeが作業中だと入力はキューに入り、ターンが始まるまでtranscriptに現れないため）
+function convoAddPending(text) {
+  const div = document.createElement('div');
+  div.className = 'convo-msg convo-user convo-pending';
+  div.dataset.text = text;
+  const head = document.createElement('div');
+  head.className = 'convo-head';
+  head.textContent = `👤 あなた ${convoTime(Date.now())} ・ ⏳送信済み（Claudeが読むと確定表示になるよ）`;
+  div.appendChild(head);
+  div.appendChild(convoBody(text));
+  convoList.appendChild(div);
+  convoList.scrollTop = convoList.scrollHeight;
+}
+
+// transcriptに本物のユーザー発言が載ったら、一致するローカルエコーを置き換える
+function convoResolvePending(text) {
+  for (const el of convoList.querySelectorAll('.convo-pending')) {
+    if (el.dataset.text === text) {
+      el.remove();
+      return;
+    }
+  }
 }
 
 function convoNewFold(e) {
@@ -2404,6 +2436,7 @@ function convoAppend(entries) {
         continue;
       }
       convoFoldEl = null;
+      convoResolvePending(e.text.trim());
       convoList.appendChild(convoMsgEl(e));
     } else if (convoFoldEl) {
       // 畳んだ受信メッセージへの応答は同じチップの中へ
@@ -2495,6 +2528,7 @@ async function convoSubmit() {
     const r = await window.mimi.convoSend({ tmuxSession: tab.tmuxSession, text });
     if (r.ok) {
       convoTextarea.value = '';
+      convoAddPending(text);
       convoPoll();
     } else {
       showToast(r.reason || '送れなかったよ');

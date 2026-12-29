@@ -1002,17 +1002,36 @@ body.resizing #terminals {
 }
 
 .convo-msg {
-  margin: 6px 0;
-  padding: 6px 8px;
-  border-radius: 8px;
+  margin: 8px 0;
+  padding: 6px 10px;
+  border-radius: 10px;
 }
 
+/* ユーザー発言は右寄せ＋アクセント色、Claudeは左寄せ＋控えめ枠で、ひと目で区別できるようにする */
 .convo-user {
-  background: var(--bg-hover);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+  margin-left: 15%;
+  border-bottom-right-radius: 2px;
 }
 
 .convo-assistant {
   border: 1px solid var(--bg-hover);
+  margin-right: 15%;
+  border-bottom-left-radius: 2px;
+}
+
+/* 折りたたみチップ内（他タブとのやりとり）は左右寄せをしない */
+.convo-fold .convo-user,
+.convo-fold .convo-assistant {
+  margin-left: 0;
+  margin-right: 0;
+}
+
+/* 送信済みでtranscript反映待ちのローカルエコー */
+.convo-pending {
+  border-style: dashed;
+  opacity: 0.75;
 }
 
 .convo-head {
