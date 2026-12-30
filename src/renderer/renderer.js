@@ -1713,8 +1713,10 @@ let lastQuickbarKey = null;
 function renderQuickbar(force = false) {
   const mode = currentMode();
   const list = quickCommands(mode);
-  // 1.5秒ポーリングごとのDOM再構築はドラッグ/ホバーを壊すため、変化があった時だけ描画する
-  const key = mode + JSON.stringify(list);
+  const showConvo = convoEligible(state.tabs.find((t) => t.id === state.activeTabId));
+  // 1.5秒ポーリングごとのDOM再構築はドラッグ/ホバーを壊すため、変化があった時だけ描画する。
+  // 📜の表示条件もキーに含める（含めないと、非対象タブで描画→司令塔タブへ切替の順で📜が出ない）
+  const key = mode + JSON.stringify(list) + (showConvo ? '|convo' : '');
   if (!force && key === lastQuickbarKey) return;
   lastQuickbarKey = key;
 
@@ -1783,7 +1785,7 @@ function renderQuickbar(force = false) {
   browserBtn.title = 'ブラウザペインを開く/閉じる';
   browserBtn.addEventListener('click', toggleBrowserPane);
   bar.appendChild(browserBtn);
-  if (convoEligible(state.tabs.find((t) => t.id === state.activeTabId))) {
+  if (showConvo) {
     const convoBtn = document.createElement('button');
     convoBtn.className = 'qc-btn';
     convoBtn.textContent = '📜';
