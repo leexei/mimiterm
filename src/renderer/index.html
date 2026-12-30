@@ -52,10 +52,10 @@
       <div id="convo-note" class="hidden"></div>
       <div id="convo-list"></div>
       <div id="convo-typing" class="hidden">
-        <video id="convo-typing-video" class="hidden" muted loop playsinline></video>
         <img id="convo-typing-avatar" class="convo-avatar" alt="" />
         <span id="convo-typing-name"></span>
         <span class="convo-dots"><i></i><i></i><i></i></span>
+        <video id="convo-typing-video" class="hidden" muted loop playsinline></video>
       </div>
       <div id="convo-input">
         <textarea id="convo-text" rows="3" placeholder="メッセージ（Enterで送信・Shift+Enterで改行）。/コマンド補完や許可・質問への回答は🖥コンソールで" spellcheck="false"></textarea>
@@ -86,6 +86,7 @@
   <script src="../../node_modules/@xterm/addon-web-links/lib/addon-web-links.js"></script>
   <script src="../../node_modules/@xterm/addon-unicode11/lib/addon-unicode11.js"></script>
   <script src="../schedule-sections.js"></script>
+  <script src="../convo-markdown.js"></script>
   <script src="renderer.js"></script>
 </body>
 </html>

@@ -1060,10 +1060,13 @@ body.resizing #terminals {
   display: none;
 }
 
+/* アバター＋ラベルは左端、動画は残った右側スペースの中央（auto マージンで余白を等分） */
 #convo-typing video {
   height: 84px;
   border-radius: 10px;
   flex: none;
+  margin-left: auto;
+  margin-right: auto;
 }
 
 #convo-typing video.hidden {
@@ -1120,6 +1123,115 @@ body.resizing #terminals {
   white-space: pre-wrap;
   word-break: break-word;
   line-height: 1.5;
+}
+
+/* ---- Markdown 展開（convoBody → convoBlockEl）。吹き出し内なのでサイズ差は控えめに ---- */
+.convo-text > * {
+  margin: 0;
+}
+
+.convo-text > * + * {
+  margin-top: 6px;
+}
+
+.convo-text h1,
+.convo-text h2,
+.convo-text h3,
+.convo-text h4,
+.convo-text h5,
+.convo-text h6 {
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.convo-text h1 {
+  font-size: 1.25em;
+}
+
+.convo-text h2 {
+  font-size: 1.15em;
+}
+
+.convo-text h3,
+.convo-text h4,
+.convo-text h5,
+.convo-text h6 {
+  font-size: 1.05em;
+}
+
+.convo-text code {
+  background: var(--bg-hover);
+  border-radius: 4px;
+  padding: 0 4px;
+  font-size: 0.95em;
+}
+
+.convo-text pre {
+  background: var(--bg-hover);
+  border-radius: 8px;
+  padding: 6px 8px;
+  overflow-x: auto;
+  white-space: pre;
+}
+
+.convo-text pre code {
+  background: none;
+  padding: 0;
+}
+
+.convo-text blockquote {
+  border-left: 3px solid color-mix(in srgb, var(--fg-dim) 50%, transparent);
+  padding-left: 8px;
+  color: var(--fg-dim);
+}
+
+.convo-text hr {
+  border: none;
+  border-top: 1px solid var(--bg-hover);
+}
+
+/* リスト: マーカー＋本文の flex 行（折り返し時もぶら下げインデントになる） */
+.convo-li {
+  display: flex;
+  gap: 6px;
+}
+
+.convo-li-m {
+  flex: none;
+  color: var(--fg-dim);
+}
+
+.convo-li-c {
+  min-width: 0;
+}
+
+.convo-li-d1 {
+  margin-left: 14px;
+}
+
+.convo-li-d2 {
+  margin-left: 28px;
+}
+
+.convo-li-d3 {
+  margin-left: 42px;
+}
+
+.convo-text table {
+  border-collapse: collapse;
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.convo-text th,
+.convo-text td {
+  border: 1px solid var(--bg-hover);
+  padding: 2px 6px;
+}
+
+.convo-text th {
+  background: var(--bg-hover);
 }
 
 .convo-fold {

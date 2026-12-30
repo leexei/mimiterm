@@ -2344,27 +2344,133 @@ const convoTime = (ts) => {
     : `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 };
 
-// テキスト中の mimiterm://tab/ と http(s) リンクをクリック可能にする（他はただの文字）
+// 本文の Markdown を展開して表示する。パースは src/convo-markdown.js（純粋関数・テスト対象）、
+// DOM 化はここで createElement/textContent のみで行う（innerHTML 不使用で transcript 由来でも安全）。
+// リンクは mimiterm://tab/ と http(s) だけをクリック可能にする（従来挙動を包含）
+function convoLinkEl(href, label) {
+  const a = document.createElement('a');
+  a.className = 'convo-link';
+  a.textContent = label;
+  if (href !== label) a.title = href; // [ラベル](URL) は hover で実URLを確認できるように
+  a.addEventListener('click', (ev) => {
+    ev.preventDefault();
+    handleLinkOpen(ev, href);
+  });
+  return a;
+}
+
+function convoInlineInto(el, tokens) {
+  for (const t of tokens) {
+    if (t.type === 'text') {
+      el.appendChild(document.createTextNode(t.text));
+    } else if (t.type === 'code') {
+      const c = document.createElement('code');
+      c.textContent = t.text;
+      el.appendChild(c);
+    } else if (t.type === 'link') {
+      el.appendChild(convoLinkEl(t.href, t.label));
+    } else {
+      const n = document.createElement(t.type === 'strong' ? 'strong' : t.type === 'em' ? 'em' : 'del');
+      convoInlineInto(n, t.children);
+      el.appendChild(n);
+    }
+  }
+}
+
+// 複数行をひとつの要素に（pre-wrap が効くので改行は \n のままで良い）
+function convoLinesInto(el, lines) {
+  lines.forEach((ln, idx) => {
+    if (idx) el.appendChild(document.createTextNode('\n'));
+    convoInlineInto(el, ln);
+  });
+}
+
+function convoBlockEl(b) {
+  switch (b.type) {
+    case 'heading': {
+      const h = document.createElement(`h${b.level}`);
+      convoInlineInto(h, b.inline);
+      return h;
+    }
+    case 'code': {
+      const pre = document.createElement('pre');
+      if (b.lang) pre.dataset.lang = b.lang;
+      const code = document.createElement('code');
+      code.textContent = b.text;
+      pre.appendChild(code);
+      return pre;
+    }
+    case 'list': {
+      // ul/ol ではなく flex 行＋マーカーで描く（箇条書き/番号の混在やネストに素直に対応するため）
+      const wrap = document.createElement('div');
+      wrap.className = 'convo-mdlist';
+      for (const it of b.items) {
+        const row = document.createElement('div');
+        row.className = `convo-li convo-li-d${it.depth}`;
+        const marker = document.createElement('span');
+        marker.className = 'convo-li-m';
+        marker.textContent = it.ordered ? `${it.num}.` : '•';
+        const content = document.createElement('span');
+        content.className = 'convo-li-c';
+        convoInlineInto(content, it.inline);
+        row.appendChild(marker);
+        row.appendChild(content);
+        wrap.appendChild(row);
+      }
+      return wrap;
+    }
+    case 'quote': {
+      const q = document.createElement('blockquote');
+      convoLinesInto(q, b.lines);
+      return q;
+    }
+    case 'hr':
+      return document.createElement('hr');
+    case 'table': {
+      const table = document.createElement('table');
+      const thead = document.createElement('thead');
+      const htr = document.createElement('tr');
+      for (const cell of b.header) {
+        const th = document.createElement('th');
+        convoInlineInto(th, cell);
+        htr.appendChild(th);
+      }
+      thead.appendChild(htr);
+      table.appendChild(thead);
+      const tbody = document.createElement('tbody');
+      for (const r of b.rows) {
+        const tr = document.createElement('tr');
+        for (const cell of r) {
+          const td = document.createElement('td');
+          convoInlineInto(td, cell);
+          tr.appendChild(td);
+        }
+        tbody.appendChild(tr);
+      }
+      table.appendChild(tbody);
+      return table;
+    }
+    default: {
+      const p = document.createElement('div');
+      p.className = 'convo-p';
+      convoLinesInto(p, b.lines);
+      return p;
+    }
+  }
+}
+
 function convoBody(text) {
   const body = document.createElement('div');
   body.className = 'convo-text';
-  const re = /(mimiterm:\/\/tab\/[A-Za-z0-9-]+|https?:\/\/[^\s)」】>]+)/g;
-  let last = 0;
-  let m;
-  while ((m = re.exec(text))) {
-    if (m.index > last) body.appendChild(document.createTextNode(text.slice(last, m.index)));
-    const a = document.createElement('a');
-    a.className = 'convo-link';
-    a.textContent = m[0];
-    const uri = m[0];
-    a.addEventListener('click', (ev) => {
-      ev.preventDefault();
-      handleLinkOpen(ev, uri);
-    });
-    body.appendChild(a);
-    last = m.index + m[0].length;
+  let blocks;
+  try {
+    blocks = MimiMarkdown.parseMarkdown(text);
+  } catch {
+    // パーサ異常時も本文は必ず読めるように素のテキストへフォールバック
+    body.textContent = text == null ? '' : String(text);
+    return body;
   }
-  body.appendChild(document.createTextNode(text.slice(last)));
+  for (const b of blocks) body.appendChild(convoBlockEl(b));
   return body;
 }
 
