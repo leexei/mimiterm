@@ -2630,6 +2630,7 @@ function updateConvoStatus() {
   if (convoPane.classList.contains('hidden') || !info) {
     statusEl.textContent = '';
     typingEl.classList.add('hidden');
+    convoSplashPause();
     return;
   }
   const parts = [];
@@ -2638,20 +2639,57 @@ function updateConvoStatus() {
   if (info.permissionMode) parts.push(`🛡 ${info.permissionMode}`);
   statusEl.textContent = parts.join(' ・ ');
   const typing = !!workingMap[tab.tmuxSession];
+  const waiting = !typing && !!tab.attention; // 許可・質問・返信待ちなどの確認待ちも対象
+  const show = typing || waiting;
   // インジケーターの出現/消滅でリストの高さが変わり、最下部が隠れる（FB6）。
   // 変化の前に「ほぼ最下部にいたか」を控え、変化後に追従スクロールする
   const wasHidden = typingEl.classList.contains('hidden');
   const nearBottom = convoList.scrollTop + convoList.clientHeight >= convoList.scrollHeight - 80;
-  if (typing && typingEl.classList.contains('hidden')) {
-    const img = document.getElementById('convo-typing-avatar');
-    if (!img.getAttribute('src')) {
-      img.src = CONVO_AVATARS.assistant;
-      img.addEventListener('error', () => img.classList.add('hidden'), { once: true });
+  if (show) {
+    if (typingEl.classList.contains('hidden')) {
+      const img = document.getElementById('convo-typing-avatar');
+      if (!img.getAttribute('src')) {
+        img.src = CONVO_AVATARS.assistant;
+        img.addEventListener('error', () => img.classList.add('hidden'), { once: true });
+      }
     }
-    document.getElementById('convo-typing-name').textContent = `${convoNames().assistant}が入力中`;
+    document.getElementById('convo-typing-name').textContent =
+      `${convoNames().assistant}が${waiting ? '確認待ち' : '入力中'}`;
+    convoSplashShow();
+  } else {
+    convoSplashPause();
   }
-  typingEl.classList.toggle('hidden', !typing);
-  if (wasHidden === typing && nearBottom) convoScrollBottom();
+  typingEl.classList.toggle('hidden', !show);
+  if (wasHidden === show && nearBottom) convoScrollBottom();
+}
+
+// 入力中/確認待ちのスプラッシュ動画（任意）: ~/.mimiterm/splash/typing.mp4 を置くと
+// インジケーターに小さくループ再生される。無ければ error で動画だけ消え、従来のドット表示のまま
+// （アバターと同じく、ペルソナ素材をリポジトリに入れないための規約パス）。非表示中は pause する
+const CONVO_SPLASH = encodeURI(`file://${window.mimi.homeDir}/.mimiterm/splash/typing.mp4`);
+let convoSplashDead = false;
+
+function convoSplashShow() {
+  if (convoSplashDead) return;
+  const video = document.getElementById('convo-typing-video');
+  if (!video.getAttribute('src')) {
+    video.addEventListener(
+      'error',
+      () => {
+        convoSplashDead = true;
+        video.classList.add('hidden');
+      },
+      { once: true }
+    );
+    video.src = CONVO_SPLASH;
+  }
+  video.classList.remove('hidden');
+  if (video.paused) video.play().catch(() => {});
+}
+
+function convoSplashPause() {
+  const video = document.getElementById('convo-typing-video');
+  if (!video.paused) video.pause();
 }
 
 // 反転モード中、自分のタブに待ち（許可・質問など）が立ったらコンソールを自動で出す。

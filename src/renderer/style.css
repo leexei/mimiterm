@@ -1060,6 +1060,16 @@ body.resizing #terminals {
   display: none;
 }
 
+#convo-typing video {
+  height: 84px;
+  border-radius: 10px;
+  flex: none;
+}
+
+#convo-typing video.hidden {
+  display: none;
+}
+
 .convo-dots {
   display: inline-flex;
   gap: 3px;
