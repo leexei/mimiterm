@@ -1029,6 +1029,35 @@ document.getElementById('conductor-tab').addEventListener('click', async () => {
   await activateTab(tab.id, CONDUCTOR_COMMAND);
 });
 
+// おまかせ🚀ボタン: どのタブを見ていても、司令塔タブのClaudeへ進行GOの定型文をワンクリックで送る。
+// 送信は会話ビューと同じ convo:send（ダイアログ表示中・未送信文字ありのガード付き）。
+// 文言は settings.omakaseText で変えられる
+const OMAKASE_DEFAULT_TEXT = 'おまかせで進めて';
+let omakaseSending = false;
+
+document.getElementById('omakase').addEventListener('click', async () => {
+  if (omakaseSending) return;
+  const tab = state.tabs.find((t) => t.id === state.conductorTabId);
+  if (!tab) {
+    showToast('司令塔タブが見つからないよ（🎛ボタンかタブの右クリックで設定してね）');
+    return;
+  }
+  const btn = document.getElementById('omakase');
+  omakaseSending = true;
+  btn.disabled = true;
+  try {
+    const text = String(state.settings?.omakaseText || OMAKASE_DEFAULT_TEXT);
+    const r = await window.mimi.convoSend({ tmuxSession: tab.tmuxSession, text });
+    if (r.ok) showToast(`司令塔へ「${text}」を送ったよ 🚀`);
+    else showToast(`司令塔へ送れなかった: ${r.reason}`);
+  } catch {
+    showToast('司令塔へ送れなかった（送信エラー）');
+  } finally {
+    omakaseSending = false;
+    btn.disabled = false;
+  }
+});
+
 // 背景画像設定（MCPのset_backgroundから変更される）
 function currentTheme() {
   const bg = state.settings?.background;

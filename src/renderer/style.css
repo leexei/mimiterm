@@ -447,6 +447,7 @@ html, body, #app {
 #add-group,
 #pinned-tab,
 #conductor-tab,
+#omakase,
 #import-session,
 #recover-tab,
 #diagnose-tab {
@@ -463,6 +464,7 @@ html, body, #app {
 #add-group:hover,
 #pinned-tab:hover,
 #conductor-tab:hover,
+#omakase:hover,
 #import-session:hover,
 #recover-tab:hover,
 #diagnose-tab:hover {
