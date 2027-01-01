@@ -16,7 +16,7 @@
   "devDependencies": {
     "@electron/packager": "^20.1.1",
     "@electron/rebuild": "^4.2.1",
-    "electron": "^33.4.11"
+    "electron": "^42.11.16"
   },
   "dependencies": {
     "@xterm/addon-fit": "^0.12.0-beta.299",
